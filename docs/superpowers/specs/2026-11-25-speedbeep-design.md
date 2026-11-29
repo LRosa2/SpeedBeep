@@ -51,6 +51,7 @@ Success means:
 | D16 | The §5.1 notification fallback is built in from the start, chosen in settings ("When the car connects: Start watching / Ask with a notification"); the default is the companion route. One car trip can then test both, and D14 decides the default. | owner's request 2026-11-25 to finish the app before the car test |
 | D17 | Simple mode can take the speed from an ELM327 OBD adapter over classic Bluetooth. The car's speed comes first and GPS is the fallback. Smart mode stays on GPS. See §4.5. | owner's request 2026-11-26 |
 | D18 | The adapter works in the owner's car (simple mode, 2026-11-26). The status line says when the adapter is out of reach. An adapter out of reach is tried for 5 minutes, then not again until the next watch. A notification after each drive reminds the owner to unplug it, because the car can stand for more than a week and a cheap adapter drains the battery. "Scan car data" looks for the tyre pressures (§4.6). | owner's request 2026-11-26 |
+| D19 | "Phone speaker" asks Android for the phone's built-in speaker (`setPreferredDevice`). Android sends alarm sounds to a connected Bluetooth device: on a drive on 2026-11-29 the beep went to the car and stayed silent while the radio was not on its Bluetooth source. The event log names the output each beep reaches whenever it changes. | owner's drive |
 
 ## 3. Components
 
@@ -416,7 +417,9 @@ All values are little-endian.
 ### 7.1 Output
 
 - **Phone speaker (default):**
-  - `AudioAttributes` `USAGE_ALARM` with `CONTENT_TYPE_SONIFICATION`.
+  - `AudioAttributes` `USAGE_ALARM` with `CONTENT_TYPE_SONIFICATION`, routed to the
+    built-in speaker with `setPreferredDevice` (D19). Without that, Android sends alarm
+    sounds to the connected car, which is silent unless the radio is on its Bluetooth source.
   - Plays even when the radio isn't on Bluetooth audio, and is not muted by normal
     Do Not Disturb settings.
 - **Car speakers:**

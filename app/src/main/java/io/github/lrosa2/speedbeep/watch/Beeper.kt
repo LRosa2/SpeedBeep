@@ -2,14 +2,17 @@ package io.github.lrosa2.speedbeep.watch
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRouting
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import io.github.lrosa2.speedbeep.engine.BeepRoute
 import io.github.lrosa2.speedbeep.engine.EventLog
 import io.github.lrosa2.speedbeep.engine.Output
 import io.github.lrosa2.speedbeep.engine.Settings
@@ -18,8 +21,9 @@ import io.github.lrosa2.speedbeep.engine.Tones
 
 /**
  * Plays the main beep and the reminder with the chosen sound, output and volume (spec §7.1,
- * §7.2). Phone speaker = alarm usage; car speakers = navigation usage with transient,
- * ducking audio focus, like a Maps prompt. Main thread only.
+ * §7.2). Phone speaker = alarm usage, routed to the speaker itself (D19); car speakers =
+ * navigation usage with transient, ducking audio focus, like a Maps prompt. Main thread only.
+ * The event log gets the output each beep actually reaches, whenever it changes.
  */
 class Beeper(private val context: Context, private val events: EventLog) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -28,9 +32,13 @@ class Beeper(private val context: Context, private val events: EventLog) {
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
     private val finish = Runnable { stop() }
+    private var output = Output.PHONE_SPEAKER
+    private var lastRoute: String? = null
+    private val routeListener = AudioRouting.OnRoutingChangedListener { noteRoute(it.routedDevice) }
 
     fun playMain(s: Settings) {
         stop()
+        output = s.output
         val attributes = attributes(s.output)
         requestFocus(s.output, attributes)
         val alarmPlaying = s.sound == SoundKind.PHONE_ALARM && s.alarmUri != null && playAlarm(s, attributes)
@@ -40,6 +48,7 @@ class Beeper(private val context: Context, private val events: EventLog) {
 
     fun playReminder(s: Settings) {
         stop()
+        output = s.output
         val attributes = attributes(s.output)
         requestFocus(s.output, attributes)
         playPcm(Tones.reminder(), s, attributes, "reminder")
@@ -50,11 +59,13 @@ class Beeper(private val context: Context, private val events: EventLog) {
     fun stop() {
         handler.removeCallbacks(finish)
         track?.let {
+            it.removeOnRoutingChangedListener(routeListener)
             runCatching { it.stop() }
             it.release()
         }
         track = null
         player?.let {
+            it.removeOnRoutingChangedListener(routeListener)
             runCatching { it.stop() }
             it.release()
         }
@@ -105,7 +116,9 @@ class Beeper(private val context: Context, private val events: EventLog) {
         track = t
         t.write(pcm, 0, pcm.size)
         t.setVolume(s.volumePercent / 100f)
+        route(t)
         t.play()
+        t.routedDevice?.let(::noteRoute)
     }
 
     /** Loops the chosen phone alarm sound until [finish] cuts it. False if it cannot play. */
@@ -117,7 +130,9 @@ class Beeper(private val context: Context, private val events: EventLog) {
             isLooping = true
             prepare()
             setVolume(volume, volume)
+            route(this)
             start()
+            routedDevice?.let(::noteRoute)
         }
         true
     } catch (e: Exception) {
@@ -125,6 +140,33 @@ class Beeper(private val context: Context, private val events: EventLog) {
         player?.release()
         player = null
         false
+    }
+
+    /** Asks for the phone speaker when that is the output (D19) and watches where the sound really goes. */
+    private fun route(router: AudioRouting) {
+        val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val wanted = BeepRoute.preferredType(output, outputs.map { it.type })
+        val device = outputs.firstOrNull { it.type == wanted }
+        if (device != null && !router.setPreferredDevice(device)) note("Android refused the phone speaker for the beep")
+        router.addOnRoutingChangedListener(routeListener, handler)
+    }
+
+    private fun noteRoute(device: AudioDeviceInfo?) {
+        if (device == null) return
+        val where = BeepRoute.describe(device.type)
+        val volume = if (output == Output.PHONE_SPEAKER) {
+            ", alarm volume ${audio.getStreamVolume(AudioManager.STREAM_ALARM)}/${audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)}"
+        } else {
+            ""
+        }
+        note("beep output: $where (setting: ${output.name.lowercase().replace('_', ' ')}$volume)")
+    }
+
+    /** Logs [text] only when it differs from the last route note, so a reminder every few seconds adds nothing. */
+    private fun note(text: String) {
+        if (text == lastRoute) return
+        lastRoute = text
+        events.log(text)
     }
 
     private companion object {

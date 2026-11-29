@@ -29,8 +29,10 @@ If time is short, skip Part A: SpeedBeep's own event log records the same things
    If the car is on while you link it, watching may start by itself at once. That already
    shows auto-start works: note it, then press **Stop** in the app before going on.
 2. Settings → turn on **Record drives**.
-3. **Test beep, phone speaker.** Settings → Output: Phone speaker → Test beep.
-   - Heard? Loud enough?
+3. **Test beep, phone speaker.** Settings → Output: Phone speaker → Test beep. Do it with
+   the phone connected to the car and the radio on FM or off, not on Bluetooth audio
+   (since 0.2.2 the beep stays on the phone then; D19).
+   - Heard from the phone? Loud enough?
 4. **Test beep, car speakers.** Turn the radio on with music over Bluetooth. Then
    Output: Car speakers → Test beep.
    - Heard through the car?
