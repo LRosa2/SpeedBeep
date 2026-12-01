@@ -21,6 +21,7 @@ import io.github.lrosa2.speedbeep.engine.Settings
 import io.github.lrosa2.speedbeep.obd.CarScanRunner
 import io.github.lrosa2.speedbeep.obd.ObdLinks
 import io.github.lrosa2.speedbeep.obd.ObdTest
+import io.github.lrosa2.speedbeep.obd.TyreCandidatesRun
 import io.github.lrosa2.speedbeep.watch.WatchBus
 
 /** "OBD adapter" (spec §4.5, §7.3): choose, test, remove. */
@@ -29,6 +30,7 @@ fun ObdSettings(s: Settings, change: ((Settings) -> Settings) -> Unit) {
     val context = LocalContext.current
     var picking by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
+    var readingTyres by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     val nearby = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) picking = true else result = "Without \"Nearby devices\" SpeedBeep cannot reach the adapter."
@@ -55,7 +57,7 @@ fun ObdSettings(s: Settings, change: ((Settings) -> Settings) -> Unit) {
     } else {
         BigButton(if (testing) "Testing the adapter…" else "Test adapter") {
             when {
-                testing -> Unit
+                testing || readingTyres -> Unit
                 WatchBus.running -> result = "Stop watching first: the adapter takes one connection at a time."
                 CarScanRunner.running -> result = "Wait for the car scan to end, or stop it."
                 else -> {
@@ -79,7 +81,10 @@ fun ObdSettings(s: Settings, change: ((Settings) -> Settings) -> Unit) {
         Toggle("Remind me to unplug it after each drive", s.unplugReminder) { on -> change { it.copy(unplugReminder = on) } }
     }
     result?.let { Notice(it) }
-    if (address != null) CarScanSection(address, busy = testing) { result = it }
+    if (address != null) {
+        TyreCandidatesSection(address, busy = testing, reading = readingTyres, onReading = { readingTyres = it }) { result = it }
+        CarScanSection(address, busy = testing || readingTyres) { result = it }
+    }
     if (picking) {
         PairedDevicesDialog(
             context,
@@ -93,6 +98,43 @@ fun ObdSettings(s: Settings, change: ((Settings) -> Settings) -> Unit) {
             extra = ObdLinks.extraChoices,
         )
     }
+}
+
+/** "Read tyre candidates" (spec §4.7): values that might be the tyre pressures, read once per press. */
+@Composable
+private fun TyreCandidatesSection(
+    address: String,
+    busy: Boolean,
+    reading: Boolean,
+    onReading: (Boolean) -> Unit,
+    refuse: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scan by CarScanRunner.state.collectAsState()
+    var lines by remember { mutableStateOf<String?>(null) }
+    if (scan is CarScanRunner.State.Running) return
+    OutlinedButton(
+        onClick = {
+            when {
+                busy || reading -> Unit
+                WatchBus.running -> refuse("Stop watching first: the adapter takes one connection at a time.")
+                else -> {
+                    onReading(true)
+                    lines = null
+                    TyreCandidatesRun.run(context, address, Graph.events) {
+                        onReading(false)
+                        lines = it
+                    }
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(if (reading) "Reading the tyre candidates…" else "Read tyre candidates") }
+    Text(
+        "Values the car scan found that might be the tyre pressures, not confirmed. To check: read, " +
+            "pump up or let out one tyre by about 5 psi, read again. A real pressure changes for that wheel only.",
+    )
+    lines?.let { Notice(it) }
 }
 
 /** "Scan car data" (spec §4.6): looks for the tyre pressures; the owner shares the file. */

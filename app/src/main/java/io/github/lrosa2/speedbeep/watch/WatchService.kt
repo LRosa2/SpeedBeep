@@ -16,6 +16,7 @@ import io.github.lrosa2.speedbeep.core.road.NoRoadData
 import io.github.lrosa2.speedbeep.core.rules.Fix
 import io.github.lrosa2.speedbeep.core.rules.Phase
 import io.github.lrosa2.speedbeep.engine.AdapterState
+import io.github.lrosa2.speedbeep.engine.CarOffWatch
 import io.github.lrosa2.speedbeep.engine.DriveRecorder
 import io.github.lrosa2.speedbeep.engine.NoteButton
 import io.github.lrosa2.speedbeep.engine.Settings
@@ -93,6 +94,9 @@ class WatchService : Service() {
 
     /** The adapter was reached at least once during this watch: then the unplug reminder may follow (spec §4.5). */
     private var adapterReached = false
+
+    /** Notices the car being switched off with the adapter still plugged in (D21). */
+    private var carOff = CarOffWatch()
     private var lastPhase: Phase? = null
     private var lastLine: String? = null
     private var lastButtons: List<NoteButton>? = null
@@ -100,6 +104,7 @@ class WatchService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             session?.let { handle(it.onTick(now())) }
+            checkCarOff()
             handler.postDelayed(this, TICK_MS)
         }
     }
@@ -219,17 +224,19 @@ class WatchService : Service() {
         obd = null
         obdAddress = s.obdAddress
         lastCarKmh = null
+        carOff = CarOffWatch()
         val address = s.obdAddress
         if (address == null) {
             onAdapterState(AdapterState.NONE)
             return
         }
         onAdapterState(AdapterState.CONNECTING)
-        obd = ObdSource(this, address, events, ::onCarSpeed, ::onAdapterState).also { it.start() }
+        obd = ObdSource(this, address, events, ::onCarSpeed, ::onAdapterState) { carOff.onAnswerWithoutSpeed() }.also { it.start() }
     }
 
     private fun onAdapterState(state: AdapterState) {
         if (state == AdapterState.REACHED) adapterReached = true
+        if (state == AdapterState.UNREACHABLE || state == AdapterState.GAVE_UP) carOff.onLinkLost()
         session?.let { handle(it.onAdapter(state)) }
     }
 
@@ -237,7 +244,15 @@ class WatchService : Service() {
         val s = session ?: return
         lastCarKmh = kmh
         lastCarMs = now()
+        carOff.onSpeed(kmh, now())
         handle(s.onCarSpeed(kmh, now()))
+    }
+
+    /** The car was switched off with the adapter plugged in: remind the owner at once (spec §4.5, D21). */
+    private fun checkCarOff() {
+        if (!settings.unplugReminder || !carOff.carSwitchedOff(now())) return
+        WatchNotifications.showUnplug(this, carOff = true)
+        events.log("car switched off (standing, then no speed for ${CarOffWatch.SILENCE_MS / 1_000} s): unplug reminder shown")
     }
 
     /** The car's speed for the drive recording, when the adapter's last reading is fresh. */
@@ -288,11 +303,13 @@ class WatchService : Service() {
 
     private fun end(reason: String, byUser: Boolean) {
         events.log("watching stopped ($reason${if (byUser) ", by the owner" else ""})")
-        if (settings.unplugReminderDue(adapterReached)) {
-            WatchNotifications.showUnplug(this)
+        // Not again when the switch-off already reminded the owner and the car has not moved since.
+        if (settings.unplugReminderDue(adapterReached) && !carOff.reminded) {
+            WatchNotifications.showUnplug(this, carOff = false)
             events.log("unplug reminder shown")
         }
         adapterReached = false
+        carOff = CarOffWatch()
         started = false
         handler.removeCallbacks(tick)
         scope.coroutineContext.cancelChildren()

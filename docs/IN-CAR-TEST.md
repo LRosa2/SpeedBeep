@@ -86,9 +86,10 @@ If time is short, skip Part A: SpeedBeep's own event log records the same things
 6. **Unplugged (0.2.1).** Unplug the adapter and start watching. Within about 30 s the status
    line shows "· adapter not connected". After about 5 minutes the event log says
    "no more tries until the next watch".
-7. **Unplug reminder (0.2.1).** After a drive with the adapter plugged in, park and turn the
-   car off. When the SpeedBeep notification goes away, an "Unplug the OBD adapter?"
-   notification appears with the normal notification sound.
+7. **Unplug reminder (0.2.3).** After a drive with the adapter plugged in, park and turn the
+   car off. About 5 s later an "Unplug the OBD adapter" notification pops up with sound and
+   vibration ("The car is off. …"). The event log says "car switched off". Also try: drive,
+   park with the car still on, press **Stop**: the same reminder comes at once.
 
 ## Part E: car data scan, tyre pressures (0.2.1)
 
@@ -98,6 +99,19 @@ If time is short, skip Part A: SpeedBeep's own event log records the same things
 3. When it says "Car scan done" (or stopped), tap **Share car scan** and send the file.
 4. Say which pressures you last set (for example 2.3 bar front and back), and whether the
    valves are metal with a nut (sensors in the wheels) or rubber.
+
+## Part F: tyre candidates (0.2.3)
+
+1. Parked, power on, watching stopped (lock screen → **Stop**).
+2. Settings → OBD adapter → **Read tyre candidates**. Note the two lines (each reading is also
+   in the event log).
+3. Pump up **one** tyre by about 5 psi (0.3 bar); pumping up is safer than letting air out if
+   you drive afterwards. Note which one.
+4. **Read tyre candidates** again. If nothing changed, drive a few minutes (the sensors in the
+   wheels mostly send while the wheels turn), stop watching, and read once more.
+5. Set that tyre back to its normal pressure.
+6. Send the readings and which tyre you changed. A real pressure changes for that wheel only;
+   if nothing changes, these values are not the tyres.
 
 ## Send back
 

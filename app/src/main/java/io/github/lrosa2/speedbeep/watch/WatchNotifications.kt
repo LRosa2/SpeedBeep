@@ -22,12 +22,13 @@ object WatchNotifications {
     private const val UNPLUG_ID = 5
 
     // "watching" and "stopped_note" replace the first channels ("watch", "stopped"), whose importance was
-    // too low for the lock screen; a channel's importance cannot change once it exists.
+    // too low for the lock screen; a channel's importance cannot change once it exists. Likewise
+    // "unplug_alert" replaces "unplug", which made no pop-up (D21).
     private const val WATCH = "watching"
     private const val PROBLEMS = "problems"
     private const val STOPPED = "stopped_note"
     private const val CAR = "car"
-    private const val UNPLUG = "unplug"
+    private const val UNPLUG = "unplug_alert"
 
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
@@ -35,6 +36,7 @@ object WatchNotifications {
         val manager = manager(context)
         manager.deleteNotificationChannel("watch")
         manager.deleteNotificationChannel("stopped")
+        manager.deleteNotificationChannel("unplug")
         manager.createNotificationChannels(
             listOf(
                 // Default importance, so phones that hide silent notifications still show it on the lock
@@ -53,9 +55,11 @@ object WatchNotifications {
                 NotificationChannel(CAR, "Car connected", NotificationManager.IMPORTANCE_HIGH).apply {
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 },
-                // Default importance: one sound as the owner leaves the car, which is the point of it.
-                NotificationChannel(UNPLUG, "Unplug the OBD adapter", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                // High importance: a pop-up with sound and vibration as the owner leaves the car (D21).
+                NotificationChannel(UNPLUG, "Unplug the OBD adapter", NotificationManager.IMPORTANCE_HIGH).apply {
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 400, 200, 400)
                 },
             ),
         )
@@ -123,14 +127,19 @@ object WatchNotifications {
 
     fun hideCarConnected(context: Context) = manager(context).cancel(CAR_ID)
 
-    /** After a watch that reached the OBD adapter (spec §4.5): a cheap adapter drains the car's battery while parked. */
-    fun showUnplug(context: Context) {
-        val text = "If the car will stand for a week or more, unplug the adapter: it drains the car's battery."
+    /**
+     * The car was switched off with the adapter plugged in ([carOff]), or a watch that reached the
+     * adapter ended (spec §4.5, D21): a cheap adapter drains the car's battery while parked.
+     */
+    fun showUnplug(context: Context, carOff: Boolean) {
+        val text = (if (carOff) "The car is off. " else "") +
+            "A plugged-in adapter drains the car's battery while the car stands."
         val n = Notification.Builder(context, UNPLUG)
             .setSmallIcon(R.drawable.ic_stat_speed)
-            .setContentTitle("Unplug the OBD adapter?")
+            .setContentTitle("Unplug the OBD adapter")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
+            .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(openApp(context))
             .setAutoCancel(true)

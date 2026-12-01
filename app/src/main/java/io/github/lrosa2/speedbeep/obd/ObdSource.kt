@@ -23,6 +23,8 @@ class ObdSource(
     private val events: EventLog,
     private val onSpeed: (Int) -> Unit,
     private val onState: (AdapterState) -> Unit,
+    /** The adapter replied to a speed request, but without a speed ("NO DATA", an error): it is still plugged in. */
+    private val onNoSpeed: () -> Unit = {},
 ) {
     companion object {
         const val POLL_MS = 1_000L
@@ -114,7 +116,9 @@ class ObdSource(
         lastProblem = null
         while (running) {
             val started = SystemClock.elapsedRealtime()
-            elm.speedKmh()?.let { kmh -> main.post { if (running) onSpeed(kmh) } }
+            // Returning at all means the adapter replied; a lost link throws instead.
+            val kmh = elm.speedKmh()
+            if (kmh != null) main.post { if (running) onSpeed(kmh) } else main.post { if (running) onNoSpeed() }
             Thread.sleep((POLL_MS - (SystemClock.elapsedRealtime() - started)).coerceAtLeast(0))
         }
     }

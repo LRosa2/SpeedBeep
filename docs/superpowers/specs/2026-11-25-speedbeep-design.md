@@ -52,6 +52,8 @@ Success means:
 | D17 | Simple mode can take the speed from an ELM327 OBD adapter over classic Bluetooth. The car's speed comes first and GPS is the fallback. Smart mode stays on GPS. See §4.5. | owner's request 2026-11-26 |
 | D18 | The adapter works in the owner's car (simple mode, 2026-11-26). The status line says when the adapter is out of reach. An adapter out of reach is tried for 5 minutes, then not again until the next watch. A notification after each drive reminds the owner to unplug it, because the car can stand for more than a week and a cheap adapter drains the battery. "Scan car data" looks for the tyre pressures (§4.6). | owner's request 2026-11-26 |
 | D19 | "Phone speaker" asks Android for the phone's built-in speaker (`setPreferredDevice`). Android sends alarm sounds to a connected Bluetooth device: on a drive on 2026-11-29 the beep went to the car and stayed silent while the radio was not on its Bluetooth source. The event log names the output each beep reaches whenever it changes. | owner's drive |
+| D20 | "Read tyre candidates" reads the two answers of the first scan whose values could be the tyre pressures (hybrid unit `21 74`, engine unit `21 55`) and shows them raw with what they might mean, unconfirmed. The owner checks by changing one tyre and reading again. Chosen over buying an adapter that honours headers. | owner's choice |
+| D21 | The unplug reminder also comes as soon as the car is switched off: standing at 0 km/h, then 5 s without a speed while the adapter still answers. It pops up with sound and vibration instead of a plain notification. Asked by the owner, who keeps the adapter plugged in. | owner's request |
 
 ## 3. Components
 
@@ -198,11 +200,18 @@ the context back to NORMAL.
   in simple mode while Bluetooth cannot reach the adapter or SpeedBeep has stopped trying.
   Switches between the car and GPS go to the event log, as do the adapter's replies while it
   is set up.
-- **Unplug reminder:** when watching ends after a watch that reached the adapter at least
-  once, a notification says "Unplug the OBD adapter? If the car will stand for a week or
-  more, unplug the adapter: it drains the car's battery." It makes the phone's normal
-  notification sound once (its own channel) and goes away when the next watch starts. A
-  setting turns it off; it is on by default.
+- **Unplug reminder (D21):** a notification "Unplug the OBD adapter · A plugged-in adapter
+  drains the car's battery while the car stands." It pops up with sound and vibration (its own
+  high-importance channel) and goes away when the next watch starts. A setting turns it off;
+  it is on by default. It comes:
+  - **when the car is switched off:** the car's last speed was 0 km/h, then no speed for 5 s,
+    and the adapter itself still answered in that time ("NO DATA" or an error reply; the text
+    then starts "The car is off."). Silence while moving is an adapter hiccup, and silence
+    without any answer means the adapter was unplugged or is out of reach: neither counts.
+    Once per stop; driving again arms it for the next stop.
+  - **when watching ends** (Stop, or the car leaving) after a watch that reached the adapter at
+    least once, unless the switch-off already reminded the owner and the car has not moved
+    since.
 - Not covered: adapters that only speak Bluetooth LE, and Wi-Fi adapters.
 
 ### 4.6 Car data scan (tyre pressures, D18)
@@ -230,6 +239,25 @@ the context back to NORMAL.
   when watching starts (the adapter takes one connection at a time).
 - An adapter that refuses CAN extended addressing (`ATCEA`) skips the gateway part; the file
   says so.
+
+### 4.7 Tyre candidates (D20)
+
+- The first scan reached only the engine unit (7E8) and the hybrid unit (7EA): the owner's
+  adapter answers OK to `ATSH`, `ATCRA` and `ATCEA` but ignores them, so the tyre-pressure
+  unit was never asked. Two answers hold values that fit the owner's tyre pressures, possibly
+  by chance:
+  - **A:** hybrid unit, `21 74`, the first 4 data bytes, as ×4 kPa. As −40 °C they fit four
+    temperatures just as well.
+  - **B:** engine unit, `21 55`, the first 5 data bytes, as ¼ psi. They did not change during
+    the scan.
+- **Read tyre candidates** in settings, with watching stopped: sets up the adapter with
+  headers on, sends both requests without a header (7DF, every unit), and takes each answer
+  only from its own unit (ISO-TP frames put together per CAN ID). It shows each raw value with
+  its pressure reading (and the temperature reading for A), and writes each line to the event
+  log. Same read-only rule as §4.6.
+- **The owner's check:** read, change one tyre by about 5 psi, read again. A real pressure
+  moves for that wheel only, by about 8–9 steps (A) or 20 steps (B). A drive alone does not
+  tell them apart: it warms everything.
 
 ## 5. Start, stop, pause
 
@@ -461,6 +489,7 @@ All values are little-endian.
 - **Test adapter** button: connects to the OBD adapter, reads one speed and shows the result
   (§4.5). It needs watching to be stopped, because the adapter takes one connection at a time.
 - **Scan car data** and **Share car scan** buttons (§4.6), also with watching stopped.
+- **Read tyre candidates** button (§4.7), also with watching stopped.
 - **Setup checklist** on the main screen until everything is granted. Each item shows a
   fix button:
   - notifications
